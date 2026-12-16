@@ -12,23 +12,18 @@ pub struct SynthEngine {
 }
 
 impl SynthEngine {
-    pub fn new(sf2_data: &[u8], sample_rate: u32) -> Result<Self> {
-        let mut cursor = std::io::Cursor::new(sf2_data);
-        let sound_font =
-            SoundFont::new(&mut cursor).context("Failed to load SoundFont")?;
-
-        for warn in sound_font.get_warnings() {
-            log::warn!("SF2 sanitize: {}", warn);
-        }
-
-        let sound_font = Arc::new(sound_font);
-        Self::new_from_soundfont(sound_font, sample_rate)
-    }
-
     /// Create a SynthEngine sharing an already-parsed SoundFont.
-    pub fn new_from_soundfont(sound_font: Arc<SoundFont>, sample_rate: u32) -> Result<Self> {
+    ///
+    /// `maximum_polyphony` is the voice limit of this engine alone; rustysynth
+    /// accepts 8 to 256.
+    pub fn new_from_soundfont(
+        sound_font: Arc<SoundFont>,
+        sample_rate: u32,
+        maximum_polyphony: usize,
+    ) -> Result<Self> {
         let mut settings = SynthesizerSettings::new(sample_rate as i32);
         settings.enable_reverb_and_chorus = true;
+        settings.maximum_polyphony = maximum_polyphony;
 
         let synth =
             Synthesizer::new(&sound_font, &settings).context("Failed to create synthesizer")?;
@@ -158,48 +153,14 @@ pub struct SynthPool {
 }
 
 impl SynthPool {
-    /// Create a pool from multiple SF2 data blobs with per-channel routing (single port).
-    /// For backward compatibility with bundle mode.
-    pub fn new(sf2_data_list: &[&[u8]], routing: [usize; 16], sample_rate: u32) -> Result<Self> {
-        Self::new_bundle(sf2_data_list, routing, sample_rate, 1)
-    }
-
-    /// Create a pool with a single SF2, supporting multiple ports.
-    /// Each port gets its own SynthEngine sharing the same parsed SoundFont.
-    pub fn single(sf2_data: &[u8], sample_rate: u32, port_count: u8) -> Result<Self> {
-        let sf = SynthEngine::parse_soundfont(sf2_data)?;
-        Self::from_soundfonts(std::slice::from_ref(&sf), [0; 16], sample_rate, port_count)
-    }
-
-    /// Create a multi-port bundle pool from multiple SF2 data blobs with per-channel routing.
-    /// Each port gets the same bundle routing, offset by port index.
-    pub fn new_bundle(
-        sf2_data_list: &[&[u8]],
-        routing: [usize; 16],
-        sample_rate: u32,
-        port_count: u8,
-    ) -> Result<Self> {
-        if sf2_data_list.is_empty() {
-            anyhow::bail!("SynthPool requires at least one SF2 file");
-        }
-        // Parse each SF2 once into Arc<SoundFont>
-        let mut soundfonts = Vec::with_capacity(sf2_data_list.len());
-        for (i, data) in sf2_data_list.iter().enumerate() {
-            soundfonts.push(
-                SynthEngine::parse_soundfont(data)
-                    .with_context(|| format!("Failed to parse SF2 {}", i))?,
-            );
-        }
-
-        Self::from_soundfonts(&soundfonts, routing, sample_rate, port_count)
-    }
-
     /// Create a multi-port bundle pool from already-parsed SoundFonts.
     ///
     /// Each port gets its own set of engines over the same `soundfonts`, so a
     /// caller that keeps a SoundFont cache pays the parse cost once per file
     /// rather than once per pool. `routing` maps channels 0-15 to an index into
     /// `soundfonts`; `port_count` is clamped to 1..=[`MAX_PORTS`].
+    /// `maximum_polyphony` applies to each engine separately, and there is one
+    /// engine per SoundFont per port.
     ///
     /// [`MAX_PORTS`]: crate::midi::event::MAX_PORTS
     pub fn from_soundfonts(
@@ -207,6 +168,7 @@ impl SynthPool {
         routing: [usize; 16],
         sample_rate: u32,
         port_count: u8,
+        maximum_polyphony: usize,
     ) -> Result<Self> {
         if soundfonts.is_empty() {
             anyhow::bail!("SynthPool requires at least one SoundFont");
@@ -228,7 +190,7 @@ impl SynthPool {
             let base_offset = p * engines_per_port;
             for sf in soundfonts {
                 engines.push(
-                    SynthEngine::new_from_soundfont(sf.clone(), sample_rate)
+                    SynthEngine::new_from_soundfont(sf.clone(), sample_rate, maximum_polyphony)
                         .with_context(|| format!("Failed to create engine for port {}", p))?,
                 );
             }
@@ -358,14 +320,25 @@ impl SynthPool {
     /// Set per-port channel mute mask (16-bit mask for one port's 16 channels).
     pub fn set_channel_mute_mask_for_port(&mut self, port: u8, mask: u16) {
         let p = (port as usize).min(self.port_routing.len() - 1);
-        // Collect unique engine indices for this port
-        let mut seen = [false; 64]; // max engines
+        // Setting the mask twice on an engine that serves several channels is
+        // harmless, and it avoids a fixed-size table of engines.
         for ch in 0..16 {
             let idx = self.port_routing[p][ch];
-            if idx < seen.len() && !seen[idx] {
-                seen[idx] = true;
-                self.engines[idx].set_channel_mute_mask(mask);
-            }
+            self.engines[idx].set_channel_mute_mask(mask);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_util::test_soundfont;
+
+    #[test]
+    fn polyphony_limit_is_checked_by_the_synthesizer() {
+        let Some(sf) = test_soundfont() else { return };
+        let sfs = [sf];
+        assert!(SynthPool::from_soundfonts(&sfs, [0; 16], 44100, 1, 256).is_ok());
+        assert!(SynthPool::from_soundfonts(&sfs, [0; 16], 44100, 1, 257).is_err());
     }
 }

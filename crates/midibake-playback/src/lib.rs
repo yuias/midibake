@@ -12,3 +12,6 @@ pub use rustysynth;
 pub mod midi;
 pub mod sequencer;
 pub mod synth;
+
+#[cfg(test)]
+mod test_util;
