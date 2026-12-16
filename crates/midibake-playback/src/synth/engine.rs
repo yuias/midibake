@@ -86,6 +86,32 @@ impl SynthEngine {
             .process_midi_message(channel, 0xD0, pressure, 0);
     }
 
+    /// Release every sounding note, including notes a pedal holds, so that the
+    /// notes fade through their release phase instead of sustaining forever.
+    pub fn release_all_notes(&mut self) {
+        // Three separate passes: a GS part is not the channel with the same
+        // number (part 0 is channel 10, parts 1-9 are channels 1-9), so the
+        // receive switches cannot be set in the same loop as the controllers.
+        //
+        // rustysynth discards CC64 while the part's hold receive switch is off,
+        // so a pedal pressed before that switch was turned off would stay down.
+        // The switches for control change (06), hold (0F) and sostenuto (11)
+        // are therefore turned back on first.
+        for part in 0..16u8 {
+            for address in [0x06, 0x0F, 0x11] {
+                self.synth
+                    .process_sysex(&[0x41, 0x10, 0x42, 0x12, 0x40, 0x10 | part, address, 0x01]);
+            }
+        }
+        for channel in 0..16 {
+            self.synth.process_midi_message(channel, 0xB0, 64, 0);
+            self.synth.process_midi_message(channel, 0xB0, 66, 0);
+        }
+        // Not reset_all_controllers: that would also reset expression and pitch
+        // bend, which is audible while the notes fade.
+        self.synth.note_off_all(false);
+    }
+
     /// Render `sample_count` stereo samples into interleaved output buffer.
     /// Returns the number of samples written (always == sample_count if buffer is large enough).
     pub fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
@@ -285,6 +311,13 @@ impl SynthPool {
     pub fn reset(&mut self) {
         for engine in &mut self.engines {
             engine.reset();
+        }
+    }
+
+    /// Release every sounding note on every engine, including notes a pedal holds.
+    pub fn release_all_notes(&mut self) {
+        for engine in &mut self.engines {
+            engine.release_all_notes();
         }
     }
 

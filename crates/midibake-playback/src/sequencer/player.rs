@@ -6,7 +6,7 @@ use crate::synth::engine::SynthPool;
 
 /// Samples rendered between event dispatches; bounds timing error to
 /// ~1.5 ms at 44.1 kHz regardless of the host's buffer size.
-const CHUNK_SIZE: usize = 64;
+pub(super) const CHUNK_SIZE: usize = 64;
 
 /// Receives events as the sequencer applies them to the synth, so hosts can
 /// mirror channel state for display without the sequencer knowing about it.
@@ -177,9 +177,16 @@ impl Sequencer {
         }
     }
 
+    /// Convert a time in seconds to a tick with the file's tempo map.
+    pub fn secs_to_tick(&self, secs: f64) -> u64 {
+        self.tempo_map.secs_to_tick(secs)
+    }
+
     /// Jump to `target_tick`, rebuilding synth state by replaying every
     /// state-setting event before it. Notes are not replayed, so the seek is
-    /// silent.
+    /// silent. Events at `target_tick` itself are left for the next
+    /// [`fill_buffer`](Self::fill_buffer), so seeking to 0 keeps the notes that
+    /// start there.
     pub fn seek_to_tick(
         &mut self,
         target_tick: u64,
@@ -195,7 +202,7 @@ impl Sequencer {
         self.us_per_quarter = 500_000;
 
         while let Some(evt) = self.events.get(self.event_index) {
-            if evt.tick > target_tick {
+            if evt.tick >= target_tick {
                 break;
             }
             let replay = !matches!(
