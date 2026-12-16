@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use common::{fresh_dir, one_note, sf2_path};
+use common::{fresh_dir, one_note, sf2_path, smf};
 use hound::WavReader;
 
 const TMP: &str = env!("CARGO_TARGET_TMPDIR");
@@ -96,6 +96,19 @@ fn a_broken_config_is_reported_even_with_sf2() {
     let (_, midi, config) = setup("broken_with_sf2", Some("[bundles.gx]\n"));
     let result = render(&midi, &config, &["--sf2", "a.sf2"]);
     assert_fails_with(&result, &["gx"]);
+}
+
+#[test]
+fn the_detected_mode_is_shown_unless_mode_is_given() {
+    let (_, midi, config) = setup("shown_mode", Some("[bundles.default]\nfiles = ['a.sf2']\n"));
+    // XG System On.
+    let xg_on = [0xF0, 8, 0x43, 0x10, 0x4C, 0x00, 0x00, 0x7E, 0x00, 0xF7];
+    fs::write(&midi, smf(&[(0, &xg_on), (0, &[0x90, 60, 100])])).unwrap();
+    // a.sf2 does not exist; the mode is printed before it is opened.
+    let message = stderr(&render(&midi, &config, &[]));
+    assert!(message.contains("mode: XG (detected)"), "{message}");
+    let message = stderr(&render(&midi, &config, &["--mode", "gs"]));
+    assert!(!message.contains("(detected)"), "{message}");
 }
 
 #[test]

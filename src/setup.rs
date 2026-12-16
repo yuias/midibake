@@ -37,6 +37,9 @@ pub fn open(
         None
     };
     let detected = detect_mode(&data.events);
+    if args.mode.is_none() {
+        eprintln!("mode: {detected} (detected)");
+    }
     let bundle = select_bundle(args, config.as_ref(), detected)?;
     log::info!(
         "mode {}, SoundFonts: {}",

@@ -35,10 +35,10 @@ Channel numbers (1-16) and SoundFont numbers start at 1.
 | `--sf2 PATH` | SoundFont file; repeatable |
 | `--route CH=SF` | Send a channel to a SoundFont; repeatable. Other channels use the first one |
 | `--config PATH` | Config file to use instead of the default one |
-| `--mode gm\|gs\|xg\|gm2` | Choose the config bundle for this mode instead of the detected one |
+| `--mode gm\|gs\|xg\|gm2` | Choose the config bundle for this mode instead of the detected one, which is printed at the start |
 | `--mute CH[,CH...]` | Mute channels |
 | `--sample-rate HZ` | Default: 44100 for `render`, the audio device's rate for `play` |
-| `-v`, `--verbose` | Log the detected mode and the SoundFonts used |
+| `-v`, `--verbose` | Log details such as the SoundFonts used |
 
 `render` only:
 
