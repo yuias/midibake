@@ -82,7 +82,7 @@ pub fn run(args: &PlayArgs) -> Result<()> {
         Some(rate) => rate,
         None => audio::default_sample_rate()?,
     };
-    let playback = setup::open(&args.common, sample_rate, MAXIMUM_POLYPHONY)?;
+    let playback = setup::open(&args.common, sample_rate, MAXIMUM_POLYPHONY, None)?;
     let duration = playback.duration_secs();
 
     let interactive = stdin().is_terminal() && stdout().is_terminal() && stderr().is_terminal();

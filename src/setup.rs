@@ -1,4 +1,5 @@
 use std::fs;
+use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use midibake_playback::midi::mode_detect::{MidiMode, detect_mode};
@@ -14,7 +15,15 @@ use crate::config;
 ///
 /// The routing table is checked before any SF2 is opened, so route errors do
 /// not depend on the files being readable.
-pub fn open(args: &CommonArgs, sample_rate: u32, maximum_polyphony: usize) -> Result<Playback> {
+///
+/// `output` is the file the caller is going to replace. It is refused if it is
+/// one of the files read here, because `--force` would destroy that file.
+pub fn open(
+    args: &CommonArgs,
+    sample_rate: u32,
+    maximum_polyphony: usize,
+    output: Option<&Path>,
+) -> Result<Playback> {
     let bytes =
         fs::read(&args.midi).with_context(|| format!("failed to read {}", args.midi.display()))?;
     let (data, tempo_map) =
@@ -40,6 +49,20 @@ pub fn open(args: &CommonArgs, sample_rate: u32, maximum_polyphony: usize) -> Re
             .join(", ")
     );
     let routing = bundle.routing_table()?;
+
+    // Canonical paths also catch a different spelling of the same file, such as
+    // another letter case on Windows. A path that does not exist has none, and
+    // cannot be an input either.
+    if let Some(output) = output
+        && let Ok(existing) = fs::canonicalize(output)
+        && [&args.midi]
+            .into_iter()
+            .chain(&args.config)
+            .chain(&bundle.files)
+            .any(|input| fs::canonicalize(input).is_ok_and(|input| input == existing))
+    {
+        bail!("the output file {} is an input file", output.display());
+    }
 
     let mut soundfonts = Vec::with_capacity(bundle.files.len());
     for path in &bundle.files {

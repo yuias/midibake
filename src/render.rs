@@ -6,7 +6,7 @@ use anyhow::{Context, Result, bail};
 use hound::{SampleFormat, WavSpec, WavWriter};
 use midibake_playback::sequencer::Playback;
 
-use crate::cli::{BitDepth, RenderArgs};
+use crate::cli::{BitDepth, RenderArgs, db_to_linear};
 use crate::setup;
 
 const DEFAULT_SAMPLE_RATE: u32 = 44100;
@@ -35,7 +35,7 @@ pub fn run(args: &RenderArgs) -> Result<()> {
     let output = output_path(args)?;
 
     let sample_rate = args.common.sample_rate.unwrap_or(DEFAULT_SAMPLE_RATE);
-    let mut playback = setup::open(&args.common, sample_rate, MAXIMUM_POLYPHONY)?;
+    let mut playback = setup::open(&args.common, sample_rate, MAXIMUM_POLYPHONY, Some(&output))?;
     check_wav_size(playback.max_frames(), args.bit_depth.bytes_per_frame())?;
 
     let spec = WavSpec {
@@ -74,16 +74,6 @@ fn output_path(args: &RenderArgs) -> Result<PathBuf> {
         .output
         .clone()
         .unwrap_or_else(|| default_output(&args.common.midi));
-    // Canonical paths also catch a different spelling of the same file, such as
-    // another letter case on Windows. A path that does not exist has none, and
-    // cannot be the input either.
-    if let (Ok(input), Ok(existing)) = (
-        fs::canonicalize(&args.common.midi),
-        fs::canonicalize(&output),
-    ) && input == existing
-    {
-        bail!("the output file {} is the input file", output.display());
-    }
     if output.is_dir() {
         bail!("the output path {} is a directory", output.display());
     }
@@ -138,7 +128,7 @@ fn render_to<W: Write + Seek>(
     args: &RenderArgs,
 ) -> Result<()> {
     let depth = args.bit_depth;
-    let gain = 10f32.powf(args.gain.unwrap_or(0.0) / 20.0);
+    let gain = db_to_linear(args.gain.unwrap_or(0.0));
     let show_progress = std::io::stderr().is_terminal();
     let duration = playback.duration_secs();
 

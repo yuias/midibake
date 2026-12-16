@@ -170,12 +170,19 @@ fn parse_route(text: &str) -> Result<(u8, usize), String> {
     Ok((channel, sf2))
 }
 
+pub fn db_to_linear(db: f32) -> f32 {
+    10f32.powf(db / 20.0)
+}
+
 fn parse_gain(text: &str) -> Result<f32, String> {
     let gain: f32 = text
         .parse()
         .map_err(|_| format!("'{text}' is not a number"))?;
     if !gain.is_finite() {
         return Err(format!("gain must be a finite number, got '{text}'"));
+    }
+    if !db_to_linear(gain).is_finite() {
+        return Err(format!("gain of {text} dB is too large"));
     }
     Ok(gain)
 }

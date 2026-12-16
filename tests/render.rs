@@ -144,6 +144,52 @@ fn gain_must_be_finite() {
         assert!(!result.status.success(), "{value}");
         assert!(stderr(&result).contains("finite"), "{}", stderr(&result));
     }
+    // Finite in dB, but infinite as a factor.
+    let result = run(&midi, &["--sf2", "a.sf2", "--gain", "800"]);
+    assert!(!result.status.success());
+    assert!(stderr(&result).contains("800"), "{}", stderr(&result));
+}
+
+#[test]
+fn a_soundfont_is_not_overwritten_even_with_force() {
+    let (dir, midi) = setup("output_is_sf2");
+    let sf2 = dir.join("font.sf2");
+    fs::write(&sf2, b"keep me").unwrap();
+    let result = render(&midi, &sf2, &sf2, &["--force"]);
+    assert!(!result.status.success());
+    assert!(
+        stderr(&result).contains("input file"),
+        "{}",
+        stderr(&result)
+    );
+    assert_eq!(fs::read(&sf2).unwrap(), b"keep me");
+}
+
+/// On Windows a read-only target makes the final rename fail, which is after
+/// the temporary file was written.
+#[cfg(windows)]
+#[test]
+fn a_failed_rename_removes_the_temporary_file() {
+    let Some(sf2) = sf2_path() else { return };
+    let (dir, midi) = setup("rename_fails");
+    let out = dir.join("out.wav");
+    fs::write(&out, b"keep me").unwrap();
+    let writable = fs::metadata(&out).unwrap().permissions();
+    let mut read_only = writable.clone();
+    read_only.set_readonly(true);
+    fs::set_permissions(&out, read_only).unwrap();
+
+    let result = render(&midi, &out, &sf2, &["--force"]);
+    // Restored first, so that the next run can delete the directory.
+    fs::set_permissions(&out, writable).unwrap();
+    assert!(!result.status.success());
+    assert!(
+        stderr(&result).contains("failed to write"),
+        "{}",
+        stderr(&result)
+    );
+    assert_eq!(fs::read(&out).unwrap(), b"keep me");
+    assert!(leftover_tmp_files(&dir).is_empty());
 }
 
 #[test]
