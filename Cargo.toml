@@ -1,0 +1,35 @@
+[package]
+name = "midibake"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Play MIDI files through SoundFonts, or render them to wav"
+publish = false
+
+[workspace]
+members = ["crates/midibake-playback"]
+
+[workspace.dependencies]
+anyhow = "1"
+encoding_rs = "0.8"
+log = "0.4"
+midly = "0.5"
+rustysynth = { git = "https://github.com/yuiAs/rustysynth", branch = "develop" }
+serde = { version = "1", features = ["derive"] }
+
+[dependencies]
+midibake-playback = { path = "crates/midibake-playback", features = ["serde"] }
+anyhow = { workspace = true }
+clap = { version = "4", features = ["derive"] }
+cpal = "0.18"
+crossterm = "0.29"
+dirs = "7"
+env_logger = "0.11"
+hound = "3.5"
+log = { workspace = true }
+toml = "1"
+
+[profile.release]
+opt-level = 3
+lto = true
+strip = true

@@ -1,2 +1,5 @@
+# Cargo build output
+/target/
+
 # Claude Code
 .claude/
