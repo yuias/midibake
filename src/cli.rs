@@ -17,12 +17,16 @@ pub struct Cli {
 pub enum Command {
     /// Render a MIDI file to a wav file, including the release and reverb tail
     Render(RenderArgs),
+
+    /// Play a MIDI file through the default audio device
+    Play(PlayArgs),
 }
 
 impl Command {
     pub fn common(&self) -> &CommonArgs {
         match self {
             Command::Render(args) => &args.common,
+            Command::Play(args) => &args.common,
         }
     }
 }
@@ -61,7 +65,8 @@ pub struct CommonArgs {
     )]
     pub mute: Vec<u8>,
 
-    /// Sample rate in Hz [default: 44100]
+    /// Sample rate in Hz [default: 44100 for render, the audio device's rate
+    /// for play]
     #[arg(
         long,
         value_name = "HZ",
@@ -103,6 +108,21 @@ pub struct RenderArgs {
     /// Overwrite the output file if it exists
     #[arg(long)]
     pub force: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct PlayArgs {
+    #[command(flatten)]
+    pub common: CommonArgs,
+
+    /// Output volume, 0-100
+    #[arg(
+        long,
+        value_name = "0-100",
+        default_value_t = 80,
+        value_parser = clap::value_parser!(u8).range(0..=100)
+    )]
+    pub volume: u8,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
