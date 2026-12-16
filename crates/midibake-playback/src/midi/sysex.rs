@@ -62,6 +62,19 @@ pub fn parse_sysex(data: &[u8]) -> Option<SysExCommand> {
     None
 }
 
+/// Whether a raw SysEx payload addresses a single GS or XG part rather than the
+/// whole module. A part number only identifies a channel within one port.
+pub fn is_part_parameter(data: &[u8]) -> bool {
+    match data {
+        // GS DT1: part parameters are 40 1x, 40 2x and 40 4x; 40 00 and 40 01
+        // hold the system, reverb and chorus parameters.
+        [0x41, device, 0x42, 0x12, 0x40, block, ..] => device & 0xF0 == 0x10 && block & 0xF0 != 0,
+        // XG Multi Part: 08 pp.
+        [0x43, device, 0x4C, 0x08, ..] => device & 0xF0 == 0x10,
+        _ => false,
+    }
+}
+
 /// Parse the body of a Yamaha XG parameter change (after 43 1n 4C).
 fn parse_xg_sysex(body: &[u8]) -> Option<SysExCommand> {
     if body.len() < 4 {

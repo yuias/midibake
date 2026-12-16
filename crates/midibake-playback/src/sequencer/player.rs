@@ -262,13 +262,13 @@ impl Sequencer {
             MidiEvent::ChannelAftertouch { port, channel, pressure } => {
                 synth.channel_aftertouch(*port, *channel as i32, *pressure as i32);
             }
-            MidiEvent::SysEx(data) => {
+            MidiEvent::SysEx { port, data } => {
                 // rustysynth applies the whole recognized set itself: resets and the
                 // system mode they select, master volume and tuning, GS and XG part
                 // parameters, and the drum map switches. Replaying any of them here
                 // would undo the mode-dependent part, notably an XG reset that leaves
                 // channel 10 on the drum bank.
-                synth.process_sysex(data);
+                synth.process_sysex(*port, data);
             }
         }
     }

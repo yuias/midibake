@@ -30,7 +30,7 @@ impl std::fmt::Display for MidiMode {
 pub fn detect_mode(events: &[TimedMidiEvent]) -> MidiMode {
     // Phase 1: SysEx reset messages
     for evt in events {
-        if let MidiEvent::SysEx(data) = &evt.event
+        if let MidiEvent::SysEx { data, .. } = &evt.event
             && let Some(SysExCommand::SystemReset(mode)) = parse_sysex(data)
         {
             log::info!("Mode detect: Phase 1 SysEx reset -> {}", mode);

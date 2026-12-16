@@ -277,7 +277,7 @@ pub fn parse_midi(bytes: &[u8]) -> Result<(MidiData, TempoMap)> {
                 TrackEventKind::SysEx(data) => {
                     all_events.push(TimedMidiEvent {
                         tick: abs_tick,
-                        event: MidiEvent::SysEx(data.to_vec()),
+                        event: MidiEvent::SysEx { port: current_port, data: data.to_vec() },
                         track: track_idx,
                     });
                 }
@@ -501,6 +501,26 @@ mod tests {
         .unwrap();
         let duration = tempo_map.total_duration_secs(data.total_ticks);
         assert!((duration - 1.0).abs() < 1e-9, "{duration}");
+    }
+
+    #[test]
+    fn sysex_carries_the_port_of_its_track() {
+        let (data, _) = parse_midi(&smf_with_track(&[
+            0x00, 0xF0, 0x05, 0x7E, 0x7F, 0x09, 0x01, 0xF7, // before the port event
+            0x00, 0xFF, 0x21, 0x01, 0x01, // port 2
+            0x00, 0xF0, 0x05, 0x7E, 0x7F, 0x09, 0x01, 0xF7,
+            0x00, 0xFF, 0x2F, 0x00, // end of track
+        ]))
+        .unwrap();
+        let ports: Vec<u8> = data
+            .events
+            .iter()
+            .filter_map(|e| match e.event {
+                MidiEvent::SysEx { port, .. } => Some(port),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(ports, [0, 1]);
     }
 
     #[test]

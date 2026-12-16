@@ -27,7 +27,7 @@ pub enum MidiEvent {
     /// Channel pressure (aftertouch for entire channel).
     ChannelAftertouch { port: u8, channel: u8, pressure: u8 },
     /// Raw SysEx payload (without F0/F7 framing).
-    SysEx(Vec<u8>),
+    SysEx { port: u8, data: Vec<u8> },
     /// Tempo change in microseconds per quarter note.
     TempoChange(u32),
     /// Time signature: numerator, denominator (as power of 2).

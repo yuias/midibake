@@ -5,6 +5,7 @@ use rustysynth::{SoundFont, Synthesizer, SynthesizerSettings};
 use std::sync::Arc;
 
 use crate::midi::event::MAX_PORTS;
+use crate::midi::sysex::is_part_parameter;
 
 pub struct SynthEngine {
     synth: Synthesizer,
@@ -321,8 +322,20 @@ impl SynthPool {
         }
     }
 
-    pub fn process_sysex(&mut self, data: &[u8]) {
-        for engine in &mut self.engines {
+    /// Process a SysEx message received on `port`.
+    ///
+    /// Part parameters reach only that port, since every port has a channel with
+    /// the same number. Resets, master settings and effects reach every port,
+    /// because files send them once for the whole module.
+    pub fn process_sysex(&mut self, port: u8, data: &[u8]) {
+        let engines = if is_part_parameter(data) {
+            let per_port = self.engines.len() / self.port_count as usize;
+            let p = port.min(self.port_count - 1) as usize;
+            &mut self.engines[p * per_port..(p + 1) * per_port]
+        } else {
+            &mut self.engines[..]
+        };
+        for engine in engines {
             engine.process_sysex(data);
         }
     }
@@ -366,6 +379,29 @@ impl SynthPool {
 mod tests {
     use super::*;
     use crate::test_util::test_soundfont;
+
+    #[test]
+    fn part_sysex_reaches_only_its_port_and_resets_reach_all() {
+        let Some(sf) = test_soundfont() else { return };
+        // Two SoundFonts per port, with channel 1 on the second one.
+        let mut routing = [0; 16];
+        routing[0] = 1;
+        let mut pool =
+            SynthPool::from_soundfonts(&[sf.clone(), sf], routing, 44100, 2, 64).unwrap();
+        let drums = |pool: &SynthPool| [0, 1].map(|port| pool.is_percussion_channel(port, 0));
+
+        let gs_drums_on_channel_1 = [0x41, 0x10, 0x42, 0x12, 0x40, 0x11, 0x15, 0x01, 0x19];
+        let xg_drums_on_channel_1 = [0x43, 0x10, 0x4C, 0x08, 0x00, 0x07, 0x01];
+        let gm_system_on = [0x7E, 0x7F, 0x09, 0x01];
+        for message in [&gs_drums_on_channel_1[..], &xg_drums_on_channel_1] {
+            pool.process_sysex(1, message);
+            assert_eq!(drums(&pool), [false, true]);
+            pool.process_sysex(0, message);
+            assert_eq!(drums(&pool), [true, true]);
+            pool.process_sysex(1, &gm_system_on);
+            assert_eq!(drums(&pool), [false, false]);
+        }
+    }
 
     #[test]
     fn polyphony_limit_is_checked_by_the_synthesizer() {
