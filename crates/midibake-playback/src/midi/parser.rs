@@ -329,7 +329,16 @@ pub fn parse_midi(bytes: &[u8]) -> Result<(MidiData, TempoMap)> {
 
     // Build tempo map
     tempo_changes.sort_by_key(|&(tick, _)| tick);
-    tempo_changes.dedup_by_key(|e| e.0);
+    // Of several changes at one tick the last takes effect, as it would when the
+    // events are applied in order. `dedup_by` keeps the first element, so the
+    // later value is copied into it.
+    tempo_changes.dedup_by(|later, kept| {
+        let same_tick = later.0 == kept.0;
+        if same_tick {
+            kept.1 = later.1;
+        }
+        same_tick
+    });
     let tempo_map = TempoMap::new(ticks_per_quarter, &tempo_changes);
 
     let port_count = (max_port + 1).max(1);
@@ -467,6 +476,31 @@ mod tests {
         smf[13] = 0;
         let err = parse_midi(&smf).unwrap_err();
         assert!(format!("{err:#}").contains("ticks per quarter"), "{err:#}");
+    }
+
+    /// `minimal_smf` with another track body.
+    fn smf_with_track(track: &[u8]) -> Vec<u8> {
+        let mut smf = minimal_smf();
+        smf.truncate(14);
+        smf.extend_from_slice(b"MTrk");
+        smf.extend_from_slice(&(track.len() as u32).to_be_bytes());
+        smf.extend_from_slice(track);
+        smf
+    }
+
+    #[test]
+    fn the_last_tempo_at_a_tick_wins() {
+        let (data, tempo_map) = parse_midi(&smf_with_track(&[
+            0x00, 0xFF, 0x51, 0x03, 0x07, 0xA1, 0x20, // 500000 us per quarter
+            0x00, 0xFF, 0x51, 0x03, 0x03, 0xD0, 0x90, // 250000
+            0x00, 0xFF, 0x51, 0x03, 0x0F, 0x42, 0x40, // 1000000
+            0x00, 0x90, 0x3C, 0x40, // note on
+            0x60, 0x80, 0x3C, 0x00, // note off after one quarter note
+            0x00, 0xFF, 0x2F, 0x00, // end of track
+        ]))
+        .unwrap();
+        let duration = tempo_map.total_duration_secs(data.total_ticks);
+        assert!((duration - 1.0).abs() < 1e-9, "{duration}");
     }
 
     #[test]
