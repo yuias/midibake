@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
+use midibake_playback::midi::mode_detect::MidiMode;
 
 #[derive(Debug, Parser)]
 #[command(
@@ -39,6 +40,17 @@ pub struct CommonArgs {
     /// --sf2); repeatable, the last entry for a channel wins
     #[arg(long, value_name = "CH=SF", value_parser = parse_route)]
     pub route: Vec<(u8, usize)>,
+
+    /// Use the config bundle for this MIDI mode instead of the detected one. It
+    /// does not change how the synthesizer reads the file, and it has no effect
+    /// with --sf2
+    #[arg(long, value_enum)]
+    pub mode: Option<ModeArg>,
+
+    /// Config file with SoundFont bundles [default: midibake/config.toml in the
+    /// user's local config directory]
+    #[arg(long, value_name = "PATH")]
+    pub config: Option<PathBuf>,
 
     /// Mute channels (1-16), comma separated
     #[arg(
@@ -91,6 +103,25 @@ pub struct RenderArgs {
     /// Overwrite the output file if it exists
     #[arg(long)]
     pub force: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum ModeArg {
+    Gm,
+    Gs,
+    Xg,
+    Gm2,
+}
+
+impl From<ModeArg> for MidiMode {
+    fn from(mode: ModeArg) -> Self {
+        match mode {
+            ModeArg::Gm => MidiMode::GM,
+            ModeArg::Gs => MidiMode::GS,
+            ModeArg::Xg => MidiMode::XG,
+            ModeArg::Gm2 => MidiMode::GM2,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]

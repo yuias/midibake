@@ -98,14 +98,6 @@ fn output_that_is_a_directory_is_rejected() {
 }
 
 #[test]
-fn without_sf2_the_error_says_to_pass_it() {
-    let (_, midi) = setup("no_sf2");
-    let result = run(&midi, &[]);
-    assert!(!result.status.success());
-    assert!(stderr(&result).contains("--sf2"), "{}", stderr(&result));
-}
-
-#[test]
 fn route_channel_above_16_is_rejected() {
     let (_, midi) = setup("route_channel");
     let result = run(&midi, &["--sf2", "a.sf2", "--route", "17=1"]);
