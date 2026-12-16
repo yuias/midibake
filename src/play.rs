@@ -45,7 +45,10 @@ fn action(key: KeyEvent) -> Option<Action> {
         KeyCode::Down => Some(Action::Volume(-VOLUME_STEP)),
         KeyCode::Char('q' | 'Q') | KeyCode::Esc => Some(Action::Quit),
         // Raw mode turns Ctrl+C into a key event instead of a signal.
-        KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => Some(Action::Quit),
+        // Caps Lock and Shift make the letter upper case.
+        KeyCode::Char('c' | 'C') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            Some(Action::Quit)
+        }
         _ => None,
     }
 }
@@ -226,6 +229,8 @@ mod tests {
     fn ctrl_c_quits_and_plain_c_does_not() {
         let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
         assert_eq!(action(ctrl_c), Some(Action::Quit));
+        let caps_lock = KeyEvent::new(KeyCode::Char('C'), KeyModifiers::CONTROL);
+        assert_eq!(action(caps_lock), Some(Action::Quit));
         assert_eq!(action(key(KeyCode::Char('c'))), None);
     }
 
