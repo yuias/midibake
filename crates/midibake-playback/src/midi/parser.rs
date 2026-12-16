@@ -42,6 +42,11 @@ pub fn parse_midi(bytes: &[u8]) -> Result<(MidiData, TempoMap)> {
         }
     };
 
+    // Every tick-to-seconds conversion divides by this.
+    if ticks_per_quarter == 0 {
+        anyhow::bail!("Invalid MIDI file: 0 ticks per quarter note");
+    }
+
     let format = match smf.header.format {
         midly::Format::SingleTrack => 0u8,
         midly::Format::Parallel => 1,
@@ -235,6 +240,11 @@ pub fn parse_midi(bytes: &[u8]) -> Result<(MidiData, TempoMap)> {
                     }
                     MetaMessage::Tempo(tempo) => {
                         let us_per_q = tempo.as_int();
+                        // A tempo of 0 would make every later tick take no time.
+                        if us_per_q == 0 {
+                            log::warn!("Ignoring tempo of 0 at tick {}", abs_tick);
+                            continue;
+                        }
                         tempo_changes.push((abs_tick, us_per_q));
                         all_events.push(TimedMidiEvent {
                             tick: abs_tick,
@@ -448,5 +458,39 @@ mod tests {
         smf[12] = 0xE8;
         smf[13] = 0x28;
         assert!(parse_midi(&smf).is_err());
+    }
+
+    #[test]
+    fn rejects_zero_ticks_per_quarter() {
+        let mut smf = minimal_smf();
+        smf[12] = 0;
+        smf[13] = 0;
+        let err = parse_midi(&smf).unwrap_err();
+        assert!(format!("{err:#}").contains("ticks per quarter"), "{err:#}");
+    }
+
+    #[test]
+    fn skips_tempo_of_zero() {
+        let track: Vec<u8> = vec![
+            0x00, 0xFF, 0x51, 0x03, 0x00, 0x00, 0x00, // tempo 0 at tick 0
+            0x00, 0x90, 0x3C, 0x40, // note on
+            0x60, 0x80, 0x3C, 0x00, // note off after one quarter note
+            0x00, 0xFF, 0x2F, 0x00, // end of track
+        ];
+        let mut smf = minimal_smf();
+        smf.truncate(14);
+        smf.extend_from_slice(b"MTrk");
+        smf.extend_from_slice(&(track.len() as u32).to_be_bytes());
+        smf.extend_from_slice(&track);
+
+        let (data, tempo_map) = parse_midi(&smf).unwrap();
+        assert!(
+            data.events
+                .iter()
+                .all(|e| !matches!(e.event, MidiEvent::TempoChange(_)))
+        );
+        // The default 120 BPM stays in effect: 96 ticks of 96 per quarter.
+        let duration = tempo_map.total_duration_secs(data.total_ticks);
+        assert!((duration - 0.5).abs() < 1e-9, "{duration}");
     }
 }
