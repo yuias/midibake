@@ -1,5 +1,7 @@
 //! SysEx message parsing: converts raw SysEx byte sequences to typed commands.
 
+use std::borrow::Cow;
+
 use super::mode_detect::MidiMode;
 
 /// A parsed SysEx command that the sequencer can act on.
@@ -62,16 +64,38 @@ pub fn parse_sysex(data: &[u8]) -> Option<SysExCommand> {
     None
 }
 
-/// Whether a raw SysEx payload addresses a single GS or XG part rather than the
-/// whole module. A part number only identifies a channel within one port.
-pub fn is_part_parameter(data: &[u8]) -> bool {
-    match data {
+/// Find the part a raw SysEx payload received on `port` addresses. Returns the
+/// part's port and the message rewritten to address it within that port, or
+/// `None` if the message is not a GS or XG part parameter and so concerns the
+/// whole module.
+pub fn part_target(port: u8, data: &[u8]) -> Option<(u8, Cow<'_, [u8]>)> {
+    match *data {
         // GS DT1: part parameters are 40 1x, 40 2x and 40 4x; 40 00 and 40 01
-        // hold the system, reverb and chorus parameters.
-        [0x41, device, 0x42, 0x12, 0x40, block, ..] => device & 0xF0 == 0x10 && block & 0xF0 != 0,
-        // XG Multi Part: 08 pp.
-        [0x43, device, 0x4C, 0x08, ..] => device & 0xF0 == 0x10,
-        _ => false,
+        // hold the system, reverb and chorus parameters. 50 in place of 40
+        // addresses the other port of the pair (A and B, C and D). The checksum
+        // is left as it was, because the synthesizer does not validate it.
+        [0x41, device, 0x42, 0x12, group @ (0x40 | 0x50), block, ..]
+            if device & 0xF0 == 0x10 && block & 0xF0 != 0 =>
+        {
+            if group == 0x40 {
+                return Some((port, data.into()));
+            }
+            let mut data = data.to_vec();
+            data[4] = 0x40;
+            Some((port ^ 1, data.into()))
+        }
+        // XG Multi Part: 08 pp. Parts 10-3F (hex) are the 16 channels of ports
+        // B, C and D, whichever port the message arrives on. A part below 10 is
+        // taken to belong to the receiving port, as with one module per port.
+        [0x43, device, 0x4C, 0x08, part, ..] if device & 0xF0 == 0x10 => {
+            if part < 0x10 {
+                return Some((port, data.into()));
+            }
+            let mut data = data.to_vec();
+            data[4] = part & 0x0F;
+            Some((part >> 4, data.into()))
+        }
+        _ => None,
     }
 }
 

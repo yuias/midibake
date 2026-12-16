@@ -5,7 +5,7 @@ use rustysynth::{SoundFont, Synthesizer, SynthesizerSettings};
 use std::sync::Arc;
 
 use crate::midi::event::MAX_PORTS;
-use crate::midi::sysex::is_part_parameter;
+use crate::midi::sysex::part_target;
 
 pub struct SynthEngine {
     synth: Synthesizer,
@@ -324,19 +324,22 @@ impl SynthPool {
 
     /// Process a SysEx message received on `port`.
     ///
-    /// Part parameters reach only that port, since every port has a channel with
-    /// the same number. Resets, master settings and effects reach every port,
-    /// because files send them once for the whole module.
+    /// Part parameters reach only the port that the part belongs to, and are
+    /// dropped if the file does not use that port. Resets, master settings and
+    /// effects reach every port, because files send them once for the whole
+    /// module.
     pub fn process_sysex(&mut self, port: u8, data: &[u8]) {
-        let engines = if is_part_parameter(data) {
-            let per_port = self.engines.len() / self.port_count as usize;
-            let p = port.min(self.port_count - 1) as usize;
-            &mut self.engines[p * per_port..(p + 1) * per_port]
-        } else {
-            &mut self.engines[..]
+        let Some((port, data)) = part_target(port, data) else {
+            for engine in &mut self.engines {
+                engine.process_sysex(data);
+            }
+            return;
         };
-        for engine in engines {
-            engine.process_sysex(data);
+        let per_port = self.engines.len() / self.port_count as usize;
+        if let Some(engines) = self.engines.chunks_mut(per_port).nth(port as usize) {
+            for engine in engines {
+                engine.process_sysex(&data);
+            }
         }
     }
 
@@ -400,6 +403,35 @@ mod tests {
             assert_eq!(drums(&pool), [true, true]);
             pool.process_sysex(1, &gm_system_on);
             assert_eq!(drums(&pool), [false, false]);
+        }
+    }
+
+    #[test]
+    fn part_sysex_can_name_a_part_of_another_port() {
+        let Some(sf) = test_soundfont() else { return };
+        let gs_other_port = [0x41, 0x10, 0x42, 0x12, 0x50, 0x11, 0x15, 0x01, 0x09];
+        let xg_part = |part| [0x43, 0x10, 0x4C, 0x08, part, 0x07, 0x01];
+        // (port count, receiving port, message, port whose channel 1 changes)
+        let cases: [(u8, u8, &[u8], Option<usize>); 7] = [
+            (4, 0, &gs_other_port, Some(1)),
+            (4, 1, &gs_other_port, Some(0)),
+            (4, 2, &gs_other_port, Some(3)),
+            (4, 0, &xg_part(0x10), Some(1)),
+            (4, 1, &xg_part(0x30), Some(3)),
+            // No such port in the file: nothing changes.
+            (1, 0, &gs_other_port, None),
+            (1, 0, &xg_part(0x10), None),
+        ];
+        for (port_count, port, message, expected) in cases {
+            let mut pool =
+                SynthPool::from_soundfonts(std::slice::from_ref(&sf), [0; 16], 44100, port_count, 64)
+                    .unwrap();
+            pool.process_sysex(port, message);
+            let changed: Vec<usize> = (0..port_count)
+                .filter(|&p| pool.is_percussion_channel(p, 0))
+                .map(usize::from)
+                .collect();
+            assert_eq!(changed, Vec::from_iter(expected), "port {port}, {message:02X?}");
         }
     }
 
